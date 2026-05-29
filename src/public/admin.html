@@ -81,7 +81,7 @@
   </section>
 
   <section>
-    <h2>Files</h2>
+    <h2>Files <span id="quota" class="muted" style="font-weight:400;font-size:13px"></span></h2>
     <div class="dropzone" id="dropzone">
       Drop a file here or click to upload
       <input type="file" id="fileInput" hidden />
@@ -204,7 +204,10 @@ document.addEventListener('click', async (ev) => {
 })
 
 async function loadFiles() {
-  const { files } = await api('/api/admin/files')
+  const { files, quota } = await api('/api/admin/files')
+  if (quota) {
+    $('quota').textContent = `(${fmtSize(quota.usedBytes)} / ${fmtSize(quota.limitBytes)} used)`
+  }
   const body = $('filesBody')
   body.innerHTML = ''
   $('filesEmpty').hidden = files.length > 0

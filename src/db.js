@@ -48,13 +48,22 @@ export async function importEnvKeys() {
   }
 }
 
-export async function isValidKey(token) {
-  if (!token) return false
-  const { rowCount } = await pool.query(
-    `SELECT 1 FROM api_keys WHERE key = $1 AND revoked = false LIMIT 1`,
+export async function getActiveKey(token) {
+  if (!token) return null
+  const { rows } = await pool.query(
+    `SELECT id, key, label, created_by, revoked
+     FROM api_keys WHERE key = $1 AND revoked = false LIMIT 1`,
     [token]
   )
-  return rowCount > 0
+  return rows[0] || null
+}
+
+export async function usedBytes(uploadedBy) {
+  const { rows } = await pool.query(
+    `SELECT COALESCE(SUM(size), 0)::bigint AS used FROM files WHERE uploaded_by = $1`,
+    [uploadedBy]
+  )
+  return Number(rows[0].used)
 }
 
 export async function listKeys() {
