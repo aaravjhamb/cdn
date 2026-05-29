@@ -7,9 +7,11 @@
     "dev": "node --watch src/index.js"
   },
   "dependencies": {
+    "@fastify/cookie": "^11.0.2",
     "@fastify/multipart": "^9.0.1",
     "@fastify/static": "^8.0.3",
     "fastify": "^5.2.1",
-    "node-fetch": "^3.3.2"
+    "node-fetch": "^3.3.2",
+    "pg": "^8.13.1"
   }
 }

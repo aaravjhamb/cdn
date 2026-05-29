@@ -6,6 +6,7 @@ COPY package*.json ./
 RUN npm install --omit=dev
 
 COPY src/ ./src/
+# Includes src/public/admin.html (the admin GUI)
 
 # Uploads are stored in a volume so they persist across deploys
 RUN mkdir -p /app/uploads
