@@ -4,7 +4,7 @@ import fastifyStatic from '@fastify/static'
 import { pipeline } from 'node:stream/promises'
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { extname, join } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { dirname } from 'node:path'
 import fetch from 'node-fetch'
@@ -41,27 +41,25 @@ await app.register(fastifyStatic, {
 })
 
 // --- Helpers ---
-function buildPublicUrl(req, filename) {
+function buildPublicUrl(req, uuid, filename) {
   const base = process.env.CDN_HOST
     ? `https://${process.env.CDN_HOST}`
     : `${req.protocol}://${req.hostname}`
-  return `${base}/files/${filename}`
+  return `${base}/files/${uuid}/${encodeURIComponent(filename)}`
 }
 
-function sanitizeExtension(ext) {
-  // Only allow safe, known extensions
-  const allowed = new Set([
-    '.jpg','.jpeg','.png','.gif','.webp','.svg','.ico',
-    '.mp4','.webm','.mov','.mp3','.ogg','.wav',
-    '.pdf','.txt','.md','.json','.xml','.csv',
-    '.zip','.tar','.gz','.wasm','.js','.css','.html','.ttf','.woff','.woff2',
-  ])
-  return allowed.has(ext.toLowerCase()) ? ext.toLowerCase() : '.bin'
+// Preserve original filename but strip dangerous characters
+function safeName(name) {
+  return (name || 'file')
+    .replace(/\//g, '_')   // no slashes
+    .replace(/\.\./g, '_') // no traversal
+    .trim() || 'file'
 }
 
-function generateFilename(originalName) {
-  const ext = sanitizeExtension(extname(originalName || ''))
-  return `${randomUUID()}${ext}`
+function generateFilePath(originalName) {
+  const uuid = randomUUID()
+  const name = safeName(originalName)
+  return { uuid, name }
 }
 
 // --- Routes ---
@@ -74,11 +72,12 @@ app.post('/api/upload', { preHandler: authenticate }, async (req, reply) => {
   const data = await req.file()
   if (!data) return reply.code(400).send({ error: 'No file provided.' })
 
-  const filename = generateFilename(data.filename)
-  const dest = join(UPLOADS_DIR, filename)
+  const { uuid, name } = generateFilePath(data.filename)
+  const dir = join(UPLOADS_DIR, uuid)
+  mkdirSync(dir, { recursive: true })
 
   try {
-    await pipeline(data.file, createWriteStream(dest))
+    await pipeline(data.file, createWriteStream(join(dir, name)))
   } catch (err) {
     app.log.error(err)
     return reply.code(500).send({ error: 'Failed to save file.' })
@@ -89,9 +88,9 @@ app.post('/api/upload', { preHandler: authenticate }, async (req, reply) => {
   }
 
   return reply.code(201).send({
-    url: buildPublicUrl(req, filename),
-    filename,
-    original_name: data.filename,
+    url: buildPublicUrl(req, uuid, name),
+    uuid,
+    filename: name,
     mimetype: data.mimetype,
   })
 })
@@ -111,38 +110,39 @@ app.post('/api/upload_from_url', { preHandler: authenticate }, async (req, reply
 
   const contentType = response.headers.get('content-type') || ''
   const guessedExt = contentType.split('/')[1]?.split(';')[0] || 'bin'
-  const urlPath = new URL(url).pathname
-  const filename = generateFilename(urlPath || `file.${guessedExt}`)
-  const dest = join(UPLOADS_DIR, filename)
+  const urlFileName = new URL(url).pathname.split('/').pop() || `file.${guessedExt}`
+  const { uuid, name } = generateFilePath(urlFileName)
+  const dir = join(UPLOADS_DIR, uuid)
+  mkdirSync(dir, { recursive: true })
 
   try {
-    await pipeline(response.body, createWriteStream(dest))
+    await pipeline(response.body, createWriteStream(join(dir, name)))
   } catch (err) {
     return reply.code(500).send({ error: 'Failed to save file.' })
   }
 
   return reply.code(201).send({
-    url: buildPublicUrl(req, filename),
-    filename,
+    url: buildPublicUrl(req, uuid, name),
+    uuid,
+    filename: name,
     source_url: url,
     mimetype: contentType,
   })
 })
 
-// Delete a file
-app.delete('/api/files/:filename', { preHandler: authenticate }, async (req, reply) => {
-  const { filename } = req.params
-  // Prevent path traversal
-  if (filename.includes('/') || filename.includes('..')) {
-    return reply.code(400).send({ error: 'Invalid filename.' })
+// Delete a file (by uuid)
+app.delete('/api/files/:uuid', { preHandler: authenticate }, async (req, reply) => {
+  const { uuid } = req.params
+  if (uuid.includes('/') || uuid.includes('..')) {
+    return reply.code(400).send({ error: 'Invalid id.' })
   }
-  const filePath = join(UPLOADS_DIR, filename)
+  const dirPath = join(UPLOADS_DIR, uuid)
   try {
-    const { unlink } = await import('node:fs/promises')
-    await unlink(filePath)
-    return { deleted: filename }
+    const { rm } = await import('node:fs/promises')
+    await rm(dirPath, { recursive: true, force: true })
+    return { deleted: uuid }
   } catch {
-    return reply.code(404).send({ error: 'File not found.' })
+    return reply.code(404).send({ error: 'Not found.' })
   }
 })
 
