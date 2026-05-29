@@ -9,11 +9,9 @@ if (!process.env.DATABASE_URL) {
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  // Most managed Postgres providers require TLS; allow opting out for local dev.
   ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
 })
 
-// --- Schema ---
 export async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS api_keys (
@@ -38,8 +36,6 @@ export async function initDb() {
   `)
 }
 
-// Optionally import keys provided via the API_KEYS env var so existing
-// deployments keep working after switching to DB-backed keys.
 export async function importEnvKeys() {
   const raw = (process.env.API_KEYS || '').split(',').map(k => k.trim()).filter(Boolean)
   for (const key of raw) {
@@ -52,7 +48,6 @@ export async function importEnvKeys() {
   }
 }
 
-// --- API keys ---
 export async function isValidKey(token) {
   if (!token) return false
   const { rowCount } = await pool.query(
@@ -81,7 +76,6 @@ export async function createKey({ label, createdBy, key }) {
   return rows[0]
 }
 
-// Soft-revoke (keeps an audit trail). Returns true if a row changed.
 export async function revokeKey(id) {
   const { rowCount } = await pool.query(
     `UPDATE api_keys SET revoked = true WHERE id = $1 AND revoked = false`,
@@ -95,7 +89,6 @@ export async function deleteKey(id) {
   return rowCount > 0
 }
 
-// --- Files ---
 export async function recordFile({ uuid, filename, mimetype, size, sourceUrl, uploadedBy }) {
   await pool.query(
     `INSERT INTO files (uuid, filename, mimetype, size, source_url, uploaded_by)

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 
-// --- Hack Club Auth (OAuth 2.0 / OIDC authorization-code flow) ---
 const AUTH_BASE = process.env.HACKCLUB_AUTH_BASE || 'https://auth.hackclub.com'
 const AUTHORIZE_URL = `${AUTH_BASE}/oauth/authorize`
 const TOKEN_URL = `${AUTH_BASE}/oauth/token`
@@ -8,7 +7,6 @@ const IDENTITY_URL = `${AUTH_BASE}/api/v1/me`
 
 const CLIENT_ID = process.env.HACKCLUB_CLIENT_ID
 const CLIENT_SECRET = process.env.HACKCLUB_CLIENT_SECRET
-// Scopes are community-accessible; tweak via env if your app has more grants.
 const SCOPES = process.env.HACKCLUB_SCOPES || 'openid profile email name verification_status'
 
 const SESSION_COOKIE = 'hc_session'
@@ -21,7 +19,6 @@ export function assertAuthConfigured() {
   }
 }
 
-// Public base URL, used to construct the OAuth redirect_uri.
 function baseUrl(req) {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/$/, '')
   if (process.env.CDN_HOST) return `https://${process.env.CDN_HOST}`
@@ -51,7 +48,6 @@ function decode(str) {
   }
 }
 
-// --- Session helpers ---
 export function readSession(req) {
   const raw = req.cookies?.[SESSION_COOKIE]
   if (!raw) return null
@@ -77,7 +73,6 @@ function clearSession(reply) {
   reply.clearCookie(SESSION_COOKIE, { path: '/' })
 }
 
-// preHandler that gates the admin GUI + admin API on a valid session.
 export function requireSession(req, reply, done) {
   const session = readSession(req)
   if (!session) {
@@ -92,9 +87,7 @@ export function requireSession(req, reply, done) {
   done()
 }
 
-// --- OAuth routes ---
 export function registerAuthRoutes(app) {
-  // Kick off the OAuth flow.
   app.get('/auth/login', async (req, reply) => {
     const state = randomUUID()
     reply.setCookie(STATE_COOKIE, state, { ...cookieOpts, maxAge: 600 })
@@ -108,7 +101,6 @@ export function registerAuthRoutes(app) {
     reply.redirect(`${AUTHORIZE_URL}?${params.toString()}`)
   })
 
-  // OAuth redirect target: validate state, exchange code, load identity.
   app.get('/auth/callback', async (req, reply) => {
     const { code, state, error: oauthError } = req.query || {}
     if (oauthError) return reply.code(400).send({ error: `Authorization failed: ${oauthError}` })
@@ -154,7 +146,6 @@ export function registerAuthRoutes(app) {
       return reply.code(502).send({ error: 'Failed to load Hack Club identity.' })
     }
 
-    // Any authenticated Hack Club user is allowed in.
     setSession(reply, {
       id: identity.id,
       name: [identity.first_name, identity.last_name].filter(Boolean).join(' ') || identity.primary_email,
@@ -170,7 +161,6 @@ export function registerAuthRoutes(app) {
     reply.redirect('/auth/login')
   })
 
-  // Lightweight endpoint the GUI polls to learn who is logged in.
   app.get('/auth/me', async (req, reply) => {
     const session = readSession(req)
     if (!session) return reply.code(401).send({ error: 'Not authenticated.' })

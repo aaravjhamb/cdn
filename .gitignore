@@ -4,3 +4,5 @@ uploads/
 .env.local
 *.log
 .DS_Store
+.claude/
+package-lock.json

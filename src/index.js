@@ -30,7 +30,6 @@ assertAuthConfigured()
 
 const app = Fastify({ logger: true })
 
-// --- Bearer-token auth for the public write API (keys live in Postgres) ---
 async function authenticate(req, reply) {
   const auth = req.headers['authorization'] || ''
   const token = auth.replace(/^Bearer\s+/i, '').trim()
@@ -39,7 +38,6 @@ async function authenticate(req, reply) {
   }
 }
 
-// --- Plugins ---
 await app.register(fastifyCookie, {
   secret: process.env.SESSION_SECRET || randomBytes(32).toString('hex'),
 })
@@ -50,7 +48,6 @@ await app.register(fastifyStatic, {
   decorateReply: false,
 })
 
-// --- Helpers ---
 function buildPublicUrl(req, uuid, filename) {
   const base = process.env.CDN_HOST
     ? `https://${process.env.CDN_HOST}`
@@ -58,11 +55,10 @@ function buildPublicUrl(req, uuid, filename) {
   return `${base}/files/${uuid}/${encodeURIComponent(filename)}`
 }
 
-// Preserve original filename but strip dangerous characters.
 function safeName(name) {
   return (name || 'file')
-    .replace(/\//g, '_')   // no slashes
-    .replace(/\.\./g, '_') // no traversal
+    .replace(/\//g, '_')
+    .replace(/\.\./g, '_')
     .trim() || 'file'
 }
 
@@ -74,7 +70,6 @@ function isValidUuid(uuid) {
   return typeof uuid === 'string' && !uuid.includes('/') && !uuid.includes('..')
 }
 
-// --- Auth (Hack Club OAuth) + admin GUI ---
 registerAuthRoutes(app)
 
 const adminHtml = readFileSync(join(PUBLIC_DIR, 'admin.html'), 'utf8')
@@ -82,12 +77,8 @@ app.get('/', { preHandler: requireSession }, async (req, reply) => {
   reply.type('text/html').send(adminHtml)
 })
 
-// --- Public API routes ---
-
-// Health check
 app.get('/health', async () => ({ status: 'ok', uptime: process.uptime() }))
 
-// Upload file (multipart)
 app.post('/api/upload', { preHandler: authenticate }, async (req, reply) => {
   const data = await req.file()
   if (!data) return reply.code(400).send({ error: 'No file provided.' })
@@ -120,7 +111,6 @@ app.post('/api/upload', { preHandler: authenticate }, async (req, reply) => {
   })
 })
 
-// Upload from URL
 app.post('/api/upload_from_url', { preHandler: authenticate }, async (req, reply) => {
   const { url } = req.body || {}
   if (!url) return reply.code(400).send({ error: 'Missing "url" in request body.' })
@@ -159,12 +149,9 @@ app.post('/api/upload_from_url', { preHandler: authenticate }, async (req, reply
   })
 })
 
-// Delete a file (by uuid)
 app.delete('/api/files/:uuid', { preHandler: authenticate }, async (req, reply) => {
   return removeFile(req.params.uuid, reply)
 })
-
-// --- Admin API (session-protected, used by the GUI) ---
 
 app.get('/api/admin/keys', { preHandler: requireSession }, async () => {
   return { keys: await listKeys() }
@@ -271,7 +258,6 @@ app.delete('/api/admin/files/:uuid', { preHandler: requireSession }, async (req,
   return removeFile(req.params.uuid, reply)
 })
 
-// --- Shared helpers ---
 function safeSize(path) {
   try { return statSync(path).size } catch { return null }
 }
@@ -288,7 +274,6 @@ async function removeFile(uuid, reply) {
   }
 }
 
-// --- Start ---
 await initDb()
 await importEnvKeys()
 
