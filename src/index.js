@@ -13,7 +13,7 @@ import fetch from 'node-fetch'
 import {
   initDb, importEnvKeys, getActiveKey, usedBytes,
   listKeys, createKey, revokeKey, deleteKey,
-  recordFile, listFiles, deleteFileRecord,
+  recordFile, listFiles, getFile, deleteFileRecord,
 } from './db.js'
 import {
   assertAuthConfigured, registerAuthRoutes, requireSession,
@@ -88,7 +88,7 @@ app.post('/api/upload', { preHandler: authenticate }, (req, reply) => saveMultip
 app.post('/api/upload_from_url', { preHandler: authenticate }, (req, reply) => saveFromUrl(req, reply, req.uploader))
 
 app.delete('/api/files/:uuid', { preHandler: authenticate }, async (req, reply) => {
-  return removeFile(req.params.uuid, reply)
+  return removeFile(req.params.uuid, req.uploader, reply)
 })
 
 app.get('/api/admin/keys', { preHandler: requireSession }, async () => {
@@ -115,7 +115,7 @@ app.delete('/api/admin/keys/:id', { preHandler: requireSession }, async (req, re
 })
 
 app.get('/api/admin/files', { preHandler: requireSession }, async (req) => {
-  const files = await listFiles()
+  const files = await listFiles(sessionUploader(req))
   return {
     quota: { usedBytes: await usedBytes(sessionUploader(req)), limitBytes: QUOTA_BYTES },
     files: files.map(f => ({ ...f, url: buildPublicUrl(req, f.uuid, f.filename) })),
@@ -127,7 +127,7 @@ app.post('/api/admin/upload', { preHandler: requireSession }, (req, reply) => sa
 app.post('/api/admin/upload_from_url', { preHandler: requireSession }, (req, reply) => saveFromUrl(req, reply, sessionUploader(req)))
 
 app.delete('/api/admin/files/:uuid', { preHandler: requireSession }, async (req, reply) => {
-  return removeFile(req.params.uuid, reply)
+  return removeFile(req.params.uuid, sessionUploader(req), reply)
 })
 
 function sessionUploader(req) {
@@ -228,8 +228,14 @@ async function saveFromUrl(req, reply, uploader) {
   })
 }
 
-async function removeFile(uuid, reply) {
+async function removeFile(uuid, uploader, reply) {
   if (!isValidUuid(uuid)) return reply.code(400).send({ error: 'Invalid id.' })
+
+  const file = await getFile(uuid)
+  if (!file || file.uploaded_by !== uploader) {
+    return reply.code(404).send({ error: 'Not found.' })
+  }
+
   const dirPath = join(UPLOADS_DIR, uuid)
   try {
     await rm(dirPath, { recursive: true, force: true })

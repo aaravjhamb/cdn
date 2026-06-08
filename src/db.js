@@ -107,10 +107,11 @@ export async function recordFile({ uuid, filename, mimetype, size, sourceUrl, up
   )
 }
 
-export async function listFiles() {
+export async function listFiles(uploadedBy) {
   const { rows } = await pool.query(
     `SELECT uuid, filename, mimetype, size, source_url, uploaded_by, created_at
-     FROM files ORDER BY created_at DESC`
+     FROM files WHERE uploaded_by = $1 ORDER BY created_at DESC`,
+    [uploadedBy]
   )
   return rows
 }
